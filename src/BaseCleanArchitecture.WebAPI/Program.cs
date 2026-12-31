@@ -4,6 +4,7 @@ using BaseCleanArchitecture.Application.Behaviors;
 using BaseCleanArchitecture.Infrastructure;
 using BaseCleanArchitecture.Infrastructure.Auth;
 using BaseCleanArchitecture.Persistence;
+using BaseCleanArchitecture.WebAPI.Auth;
 using BaseCleanArchitecture.WebAPI.Middleware;
 using BaseCleanArchitecture.WebAPI.Middleware.AuditLogging;
 using MediatR;
@@ -49,7 +50,8 @@ try
     builder.Services
         .AddApplication(builder.Configuration)
         .AddInfrastructure(builder.Configuration, builder.Logging)
-        .AddPersistenceServices(builder.Configuration);
+        .AddPersistenceServices(builder.Configuration)
+        .AddFrontendAuth(builder.Configuration);
 
     builder.Services.AddSingleton(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
 
@@ -85,6 +87,8 @@ try
     app.UseMiddleware<AuditLoggingMiddleware>();
 
     app.UseExceptionHandler();
+
+    app.UseFrontendAuth();
 
     app.UseHttpsRedirection();
 

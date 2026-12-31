@@ -18,6 +18,9 @@ public static class AuthDependencyInjection
         var jwtOptions = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
             ?? throw new InvalidOperationException($"'{JwtOptions.SectionName}' section is missing or invalid.");
 
+        services.Configure<AuthCookieOptions>(configuration.GetSection(AuthCookieOptions.SectionName));
+        var cookieOptions = configuration.GetSection(AuthCookieOptions.SectionName).Get<AuthCookieOptions>() ?? new AuthCookieOptions();
+
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IOtpService, OtpService>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -42,6 +45,19 @@ public static class AuthDependencyInjection
                 ClockSkew = TimeSpan.Zero,
                 NameClaimType = AuthClaimTypes.Name,
                 RoleClaimType = AuthClaimTypes.Role
+            };
+            options.Events = new JwtBearerEvents
+            {
+                // Browsers send the token in the cookie; an explicit Authorization header takes precedence.
+                OnMessageReceived = context =>
+                {
+                    if (string.IsNullOrEmpty(context.Request.Headers.Authorization))
+                    {
+                        context.Token = context.Request.Cookies[cookieOptions.AccessTokenName];
+                    }
+
+                    return Task.CompletedTask;
+                }
             };
         });
 

@@ -7,7 +7,15 @@ RUN dotnet publish "src/BaseCleanArchitecture.WebAPI/BaseCleanArchitecture.WebAP
     --output /app/publish \
     /p:UseAppHost=false
 
-# Run the published application on the ASP.NET Core runtime.
+# One-shot image that applies the EF Core migrations.
+FROM build AS migrate
+RUN dotnet tool install dotnet-ef --version 10.0.14 --tool-path /tools
+ENTRYPOINT ["/tools/dotnet-ef", "database", "update", \
+    "--project", "src/BaseCleanArchitecture.Persistence", \
+    "--startup-project", "src/BaseCleanArchitecture.WebAPI", \
+    "--configuration", "Release", "--no-build"]
+
+    # Run the published application on the ASP.NET Core runtime.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .

@@ -1,7 +1,6 @@
 name: base-clean-architecture
 
 services:
-
   # ──────────────────────────────────────────────
   # PostgreSQL
   # ──────────────────────────────────────────────
@@ -21,7 +20,31 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Database=BaseCleanArchitecture;Username=postgres;Password=postgres"
+    depends_on:
+      postgres:
+        condition: service_healthy
 
+  api:
+    build:
+      context: .
+      target: runtime
+    container_name: bca_api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Host=postgres;Database=BaseCleanArchitecture;Username=postgres;Password=postgres"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
   # ──────────────────────────────────────────────
   # RabbitMQ (alternative message broker)
   # ──────────────────────────────────────────────
@@ -32,7 +55,7 @@ services:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
     ports:
-      - "5672:5672"   # AMQP
+      - "5672:5672" # AMQP
       - "15672:15672" # Management UI
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
@@ -87,7 +110,8 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
+      test:
+        ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
       interval: 15s
       timeout: 10s
       retries: 10

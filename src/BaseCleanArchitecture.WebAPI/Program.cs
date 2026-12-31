@@ -13,14 +13,14 @@ using BaseCleanArchitecture.WebAPI.Middleware.AuditLogging;
 using MediatR;
 using Scalar.AspNetCore;
 using Serilog;
+using Serilog.Events;
 using System.Reflection;
 using System.Text.Json.Serialization;
 
-// Configure Serilog
+// Bootstrap logger, used until the host is built. Console only: a file sink here would keep the daily log file
+// locked and push the real logger into a second file.
 Log.Logger = new LoggerConfiguration()
-    .ReadFrom.Configuration(new ConfigurationBuilder()
-        .AddJsonFile("appsettings.json")
-        .Build())
+    .WriteTo.Console(outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
     .CreateLogger();
 
 try
@@ -33,12 +33,7 @@ try
     builder.Host.UseSerilog((context, services, configuration) => configuration
         .ReadFrom.Configuration(context.Configuration)
         .ReadFrom.Services(services)
-        .Enrich.FromLogContext()
-        .WriteTo.Console()
-        .WriteTo.File(
-            path: "logs/log-.txt",
-            rollingInterval: RollingInterval.Day,
-            outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}{Exception}"));
+        .Enrich.FromLogContext()); // sinks (console, file) are declared in appsettings.json
 
     // Add services to the container.
 
@@ -110,6 +105,24 @@ try
 
     // First: resolve the real client IP, then reject blocked IPs before any other work happens.
     app.UseForwardedHeaders();
+
+    // One summary line per request, including the ones AdaptiveSecurityMiddleware rejects. Bodies and query strings
+    // are left out on purpose: they can carry credentials (bodies are kept, encrypted, in the audit log).
+    app.UseSerilogRequestLogging(options =>
+    {
+        options.MessageTemplate =
+            "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms | IP {ClientIp} | User {UserId}";
+        options.GetLevel = (context, _, exception) =>
+            exception is not null || context.Response.StatusCode >= 500 ? LogEventLevel.Error
+            : context.Response.StatusCode >= 400 ? LogEventLevel.Warning
+            : LogEventLevel.Information;
+        options.EnrichDiagnosticContext = (diagnostics, context) =>
+        {
+            diagnostics.Set("ClientIp", context.Connection.RemoteIpAddress?.ToString() ?? "-");
+            diagnostics.Set("UserId", context.User.FindFirst(AuthClaimTypes.Subject)?.Value ?? "-");
+        };
+    });
+
     app.UseMiddleware<AdaptiveSecurityMiddleware>();
 
     // Before the exception handler so the audit log sees the final response (and the handled exception).
